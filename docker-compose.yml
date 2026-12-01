@@ -1,0 +1,46 @@
+name: service-desk-fullstack
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-servicedesk_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-servicedesk_dev_password_change_me}
+      POSTGRES_DB: ${POSTGRES_DB:-servicedesk_db}
+    ports:
+      - "${POSTGRES_HOST_PORT:-5435}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-servicedesk_user} -d ${POSTGRES_DB:-servicedesk_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8080
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-servicedesk_db}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-servicedesk_user}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-servicedesk_dev_password_change_me}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (Base64 >= 32 random bytes)}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      BOOTSTRAP_AGENT_EMAIL: ${BOOTSTRAP_AGENT_EMAIL:-}
+      BOOTSTRAP_AGENT_PASSWORD: ${BOOTSTRAP_AGENT_PASSWORD:-}
+      CORS_ALLOWED_ORIGINS: http://localhost:${FRONTEND_HOST_PORT:-4280},http://localhost:4200
+    ports:
+      - "${BACKEND_HOST_PORT:-8084}:8080"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    depends_on:
+      - backend
+    ports:
+      - "${FRONTEND_HOST_PORT:-4280}:80"

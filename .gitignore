@@ -1,0 +1,11 @@
+backend/target/
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+.idea/
+*.iml
+.vscode/
+.env
+*.log
+.DS_Store
+Thumbs.db
