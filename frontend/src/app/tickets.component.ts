@@ -10,6 +10,7 @@ import {
   TicketSummary,
   canAccessStaffViews,
   canClaimTicket,
+  computePaginationState,
   formatSlaRemaining,
   slaBadgeClass
 } from './models';
@@ -54,7 +55,7 @@ import {
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:1rem;">
           <h3 style="margin:0;">{{ isStaff() ? 'Tickets & Queue' : 'My Tickets' }}</h3>
           <div style="display:flex; gap:0.5rem; align-items:center;">
-            <select [(ngModel)]="filterStatus" (change)="load()" style="width:auto;">
+            <select [(ngModel)]="filterStatus" (change)="onFilterChange()" style="width:auto;">
               <option value="">All Status</option>
               <option value="OPEN">OPEN</option>
               <option value="IN_PROGRESS">IN_PROGRESS</option>
@@ -62,7 +63,7 @@ import {
               <option value="RESOLVED">RESOLVED</option>
               <option value="CLOSED">CLOSED</option>
             </select>
-            <select [(ngModel)]="filterPriority" (change)="load()" style="width:auto;">
+            <select [(ngModel)]="filterPriority" (change)="onFilterChange()" style="width:auto;">
               <option value="">All Priority</option>
               <option value="URGENT">URGENT</option>
               <option value="HIGH">HIGH</option>
@@ -71,7 +72,7 @@ import {
             </select>
             @if (isStaff()) {
               <label style="display:flex; align-items:center; gap:0.35rem; white-space:nowrap;">
-                <input type="checkbox" [(ngModel)]="unassignedOnly" (change)="load()" style="width:auto; margin:0;" />
+                <input type="checkbox" [(ngModel)]="unassignedOnly" (change)="onFilterChange()" style="width:auto; margin:0;" />
                 Unassigned only
               </label>
             }
@@ -117,6 +118,16 @@ import {
             }
           </tbody>
         </table>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:1rem;">
+          <span class="muted">
+            Showing {{ pagination().displayRange }} (Page {{ pagination().totalPages === 0 ? 0 : pagination().page + 1 }} of {{ pagination().totalPages }})
+          </span>
+          <div style="display:flex; gap:0.5rem;">
+            <button class="secondary" (click)="prevPage()" [disabled]="!pagination().hasPrev">Previous</button>
+            <button class="secondary" (click)="nextPage()" [disabled]="!pagination().hasNext">Next</button>
+          </div>
+        </div>
       </div>
     </div>
   `
@@ -125,6 +136,10 @@ export class TicketsComponent implements OnInit {
   tickets = signal<TicketSummary[]>([]);
   creating = signal(false);
   error = signal('');
+  page = signal(0);
+  totalPages = signal(0);
+  totalElements = signal(0);
+  readonly pageSize = 20;
 
   newTitle = '';
   newDescription = '';
@@ -151,15 +166,41 @@ export class TicketsComponent implements OnInit {
   slaBadge = slaBadgeClass;
   remaining = (iso: string) => formatSlaRemaining(iso);
   canClaim = (t: TicketSummary) => canClaimTicket(t, this.auth.currentUser());
+  pagination = () => computePaginationState(this.page(), this.pageSize, this.totalPages(), this.totalElements());
+
+  onFilterChange(): void {
+    this.page.set(0);
+    this.load();
+  }
+
+  prevPage(): void {
+    if (this.page() > 0) {
+      this.page.update(p => p - 1);
+      this.load();
+    }
+  }
+
+  nextPage(): void {
+    if (this.page() + 1 < this.totalPages()) {
+      this.page.update(p => p + 1);
+      this.load();
+    }
+  }
 
   load(): void {
     this.error.set('');
     this.ticketService.listTickets({
       status: this.filterStatus,
       priority: this.filterPriority,
-      unassignedOnly: this.unassignedOnly
+      unassignedOnly: this.unassignedOnly,
+      page: this.page(),
+      size: this.pageSize
     }).subscribe({
-      next: page => this.tickets.set(page.content),
+      next: res => {
+        this.tickets.set(res.content);
+        this.totalPages.set(res.totalPages);
+        this.totalElements.set(res.totalElements);
+      },
       error: err => this.error.set(err?.error?.detail || 'Failed to load tickets')
     });
   }

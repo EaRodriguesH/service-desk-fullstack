@@ -4,6 +4,7 @@ import com.portfolio.servicedesk.domain.Role;
 import com.portfolio.servicedesk.domain.UserEntity;
 import com.portfolio.servicedesk.repository.UserRepository;
 import com.portfolio.servicedesk.security.JwtService;
+import com.portfolio.servicedesk.security.LoginAttemptService;
 import com.portfolio.servicedesk.web.ApiException;
 import com.portfolio.servicedesk.web.ServiceDeskDtos;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -24,15 +25,18 @@ public class AuthService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final LoginAttemptService loginAttemptService;
     private final Clock clock;
 
     public AuthService(UserRepository userRepository,
                        PasswordEncoder passwordEncoder,
                        JwtService jwtService,
+                       LoginAttemptService loginAttemptService,
                        Clock clock) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.loginAttemptService = loginAttemptService;
         this.clock = clock;
     }
 
@@ -50,14 +54,20 @@ public class AuthService {
     }
 
     @Transactional(readOnly = true)
-    public ServiceDeskDtos.AuthResponse login(ServiceDeskDtos.LoginRequest request) {
+    public ServiceDeskDtos.AuthResponse login(ServiceDeskDtos.LoginRequest request, String clientIp) {
         String email = request.email().trim().toLowerCase(Locale.ROOT);
-        UserEntity user = userRepository.findByEmailIgnoreCase(email)
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Invalid Credentials", "Invalid email or password"));
+        long retryAfter = loginAttemptService.retryAfterSecondsIfBlocked(clientIp, email);
+        if (retryAfter > 0) {
+            throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "Too Many Login Attempts",
+                    "Too many failed login attempts. Try again in " + retryAfter + " seconds.");
+        }
 
-        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+        UserEntity user = userRepository.findByEmailIgnoreCase(email).orElse(null);
+        if (user == null || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+            loginAttemptService.recordFailure(clientIp, email);
             throw new ApiException(HttpStatus.UNAUTHORIZED, "Invalid Credentials", "Invalid email or password");
         }
+        loginAttemptService.recordSuccess(clientIp, email);
         String token = jwtService.generateToken(user);
         return new ServiceDeskDtos.AuthResponse(token, toSummary(user));
     }

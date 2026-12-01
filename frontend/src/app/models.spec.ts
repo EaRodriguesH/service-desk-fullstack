@@ -4,6 +4,7 @@ import {
   UserSummary,
   canAccessStaffViews,
   canClaimTicket,
+  computePaginationState,
   formatSlaRemaining,
   slaBadgeClass
 } from './models';
@@ -62,5 +63,22 @@ describe('Service Desk UI domain helpers', () => {
     expect(formatSlaRemaining(due, Date.parse('2026-12-01T12:30:00Z'))).toBe('1h 30m left');
     expect(formatSlaRemaining(due, Date.parse('2026-12-01T13:45:00Z'))).toBe('15m left');
     expect(formatSlaRemaining(due, Date.parse('2026-12-01T15:20:00Z'))).toBe('1h 20m overdue');
+  });
+
+  it('computes pagination ranges and navigation bounds across multiple pages', () => {
+    const p0 = computePaginationState(0, 20, 2, 27);
+    expect(p0.displayRange).toBe('1-20 of 27');
+    expect(p0.hasPrev).toBe(false);
+    expect(p0.hasNext).toBe(true);
+
+    const p1 = computePaginationState(1, 20, 2, 27);
+    expect(p1.displayRange).toBe('21-27 of 27');
+    expect(p1.hasPrev).toBe(true);
+    expect(p1.hasNext).toBe(false);
+
+    const empty = computePaginationState(0, 20, 0, 0);
+    expect(empty.displayRange).toBe('0 of 0');
+    expect(empty.hasPrev).toBe(false);
+    expect(empty.hasNext).toBe(false);
   });
 });

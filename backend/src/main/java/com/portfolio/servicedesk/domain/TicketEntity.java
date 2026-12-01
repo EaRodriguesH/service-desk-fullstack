@@ -117,9 +117,9 @@ public class TicketEntity {
     public void changeStatus(TicketStatus newStatus, Instant now) {
         Instant truncated = now.truncatedTo(ChronoUnit.MILLIS);
         this.status = newStatus;
-        if (newStatus == TicketStatus.RESOLVED && this.resolvedAt == null) {
+        if (newStatus == TicketStatus.RESOLVED) {
             this.resolvedAt = truncated;
-        } else if (newStatus == TicketStatus.OPEN || newStatus == TicketStatus.IN_PROGRESS) {
+        } else if (newStatus == TicketStatus.OPEN || newStatus == TicketStatus.IN_PROGRESS || newStatus == TicketStatus.WAITING_CUSTOMER) {
             this.resolvedAt = null;
         }
         this.updatedAt = truncated;

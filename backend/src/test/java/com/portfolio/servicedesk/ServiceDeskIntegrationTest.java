@@ -118,29 +118,59 @@ class ServiceDeskIntegrationTest {
                         .content("{\"body\":\"Please update your VPN profile\",\"internalNote\":false}"))
                 .andExpect(status().isCreated());
 
-        // Customer sees only public comment (internal note hidden)
+        // Customer sees only public comment (internal note hidden) and sanitized audit log (S1)
         String customerView = mockMvc.perform(get("/api/tickets/" + ticketId)
                         .header("Authorization", "Bearer " + customerToken))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        JsonNode comments = objectMapper.readTree(customerView).get("comments");
+        JsonNode customerNode = objectMapper.readTree(customerView);
+        JsonNode comments = customerNode.get("comments");
         assertThat(comments).hasSize(1);
         assertThat(comments.get(0).get("internalNote").asBoolean()).isFalse();
 
-        // Agent resolves ticket; customer closes it
+        // Agent resolves with private status note; customer closes it
         mockMvc.perform(patch("/api/tickets/" + ticketId + "/status")
                         .header("Authorization", "Bearer " + agentToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"status\":\"RESOLVED\",\"note\":\"Gateway config patched\"}"))
+                        .content("{\"status\":\"RESOLVED\",\"note\":\"Internal root-cause: gateway-secret-node-7\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.ticket.slaStatus").value("MET"));
+
+        // Verify customer audit view hides INTERNAL_NOTE_ADDED, agent email, and private status note
+        String customerAfterResolve = mockMvc.perform(get("/api/tickets/" + ticketId)
+                        .header("Authorization", "Bearer " + customerToken))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String auditJson = objectMapper.readTree(customerAfterResolve).get("auditLogs").toString();
+        assertThat(auditJson).doesNotContain("INTERNAL_NOTE_ADDED");
+        assertThat(auditJson).doesNotContain("agent1@test.local");
+        assertThat(auditJson).doesNotContain("gateway-secret-node-7");
+        assertThat(auditJson).contains("Support Team");
 
         mockMvc.perform(patch("/api/tickets/" + ticketId + "/status")
                         .header("Authorization", "Bearer " + customerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"status\":\"CLOSED\",\"note\":\"Confirmed fixed\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.ticket.status").value("CLOSED"))
+                .andExpect(jsonPath("$.ticket.status").value("CLOSED"));
+
+        // Closed ticket cannot be reopened or commented on (S3)
+        mockMvc.perform(patch("/api/tickets/" + ticketId + "/status")
+                        .header("Authorization", "Bearer " + agentToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"OPEN\",\"note\":\"Trying to reopen\"}"))
+                .andExpect(status().isConflict());
+
+        mockMvc.perform(post("/api/tickets/" + ticketId + "/comments")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"Late comment on closed ticket\",\"internalNote\":false}"))
+                .andExpect(status().isConflict());
+
+        // Staff still sees full audit log including INTERNAL_NOTE_ADDED (6 entries)
+        mockMvc.perform(get("/api/tickets/" + ticketId)
+                        .header("Authorization", "Bearer " + agentToken))
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.auditLogs.length()").value(6));
 
         // Dashboard reflects summary for admin
@@ -149,6 +179,47 @@ class ServiceDeskIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalTickets").isNumber())
                 .andExpect(jsonPath("$.closedCount").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)));
+    }
+
+    @Test
+    void loginRateLimiterBlocksAfterFiveFailedAttempts() throws Exception {
+        String email = "ratelimit-" + UUID.randomUUID() + "@test.local";
+        registerCustomer("Rate Limited", email, "ValidPass123!");
+
+        for (int i = 0; i < 5; i++) {
+            mockMvc.perform(post("/api/auth/login")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"email\":\"" + email + "\",\"password\":\"WrongPass123!\"}"))
+                    .andExpect(status().isUnauthorized());
+        }
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + email + "\",\"password\":\"WrongPass123!\"}"))
+                .andExpect(status().isTooManyRequests());
+    }
+
+    @Test
+    void ticketListSupportsPaginationBeyondTwentyItems() throws Exception {
+        String custToken = registerCustomer("Many Tickets", "many-" + UUID.randomUUID() + "@test.local", "CustomerPass123!");
+        for (int i = 1; i <= 23; i++) {
+            mockMvc.perform(post("/api/tickets")
+                            .header("Authorization", "Bearer " + custToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"title\":\"Ticket #" + i + "\",\"description\":\"Desc\",\"category\":\"OPS\",\"priority\":\"MEDIUM\"}"))
+                    .andExpect(status().isCreated());
+        }
+
+        mockMvc.perform(get("/api/tickets?page=0&size=20")
+                        .header("Authorization", "Bearer " + custToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(20))
+                .andExpect(jsonPath("$.totalPages").value(2))
+                .andExpect(jsonPath("$.totalElements").value(23));
+
+        mockMvc.perform(get("/api/tickets?page=1&size=20")
+                        .header("Authorization", "Bearer " + custToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(3));
     }
 
     @Test

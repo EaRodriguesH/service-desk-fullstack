@@ -1,3 +1,4 @@
+import '@angular/compiler';
 import { describe, expect, it, vi } from 'vitest';
 import { of } from 'rxjs';
 import { AuthService } from './auth.service';

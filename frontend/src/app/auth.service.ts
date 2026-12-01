@@ -1,6 +1,8 @@
-import { Injectable, signal } from '@angular/core';
-import { HttpClient, HttpInterceptorFn } from '@angular/common/http';
-import { tap } from 'rxjs/operators';
+import { Injectable, inject, signal } from '@angular/core';
+import { HttpClient, HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
+import { Router } from '@angular/router';
+import { catchError, tap } from 'rxjs/operators';
+import { throwError } from 'rxjs';
 import { AuthResponse, UserSummary } from './models';
 
 const TOKEN_KEY = 'sd_jwt_token';
@@ -16,10 +18,21 @@ export function readStoredToken(): string | null {
 
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
   const token = readStoredToken();
-  if (token && req.url.startsWith('/api')) {
-    return next(req.clone({ setHeaders: { Authorization: `Bearer ${token}` } }));
-  }
-  return next(req);
+  const auth = inject(AuthService);
+  const router = inject(Router);
+  const outReq = (token && req.url.startsWith('/api'))
+    ? req.clone({ setHeaders: { Authorization: `Bearer ${token}` } })
+    : req;
+
+  return next(outReq).pipe(
+    catchError((err: unknown) => {
+      if (err instanceof HttpErrorResponse && err.status === 401 && !req.url.includes('/api/auth/login')) {
+        auth.logout();
+        router.navigate(['/login']);
+      }
+      return throwError(() => err);
+    })
+  );
 };
 
 @Injectable({ providedIn: 'root' })

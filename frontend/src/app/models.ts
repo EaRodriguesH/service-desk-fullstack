@@ -117,6 +117,33 @@ export function canClaimTicket(ticket: TicketSummary, user: UserSummary | null):
   return user.role === 'ADMIN' || ticket.assigneeId === user.id;
 }
 
+export interface PaginationState {
+  page: number;
+  totalPages: number;
+  totalElements: number;
+  hasPrev: boolean;
+  hasNext: boolean;
+  displayRange: string;
+}
+
+export function computePaginationState(page: number, pageSize: number, totalPages: number, totalElements: number): PaginationState {
+  const safeTotalPages = Math.max(0, totalPages);
+  const safePage = safeTotalPages === 0 ? 0 : Math.min(Math.max(0, page), safeTotalPages - 1);
+  if (totalElements <= 0) {
+    return { page: 0, totalPages: 0, totalElements: 0, hasPrev: false, hasNext: false, displayRange: '0 of 0' };
+  }
+  const start = safePage * pageSize + 1;
+  const end = Math.min((safePage + 1) * pageSize, totalElements);
+  return {
+    page: safePage,
+    totalPages: safeTotalPages,
+    totalElements,
+    hasPrev: safePage > 0,
+    hasNext: safePage + 1 < safeTotalPages,
+    displayRange: `${start}-${end} of ${totalElements}`
+  };
+}
+
 export function formatSlaRemaining(slaDueAtIso: string, nowMs: number = Date.now()): string {
   const diffMin = Math.round((Date.parse(slaDueAtIso) - nowMs) / 60000);
   if (Number.isNaN(diffMin)) {

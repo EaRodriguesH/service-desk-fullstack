@@ -71,9 +71,11 @@ docker compose down -v
 ### Limitações declaradas
 
 - **SLA em horas corridas (24×7):** o cálculo de SLA não desconta fins de semana, feriados ou horário comercial.
-- **Armazenamento do JWT no frontend:** o token é guardado em `localStorage` para simplicidade de demonstração; em produção recomenda-se cookie `HttpOnly` + `SameSite` com refresh token e revogação.
+- **Armazenamento do JWT no frontend:** o token é guardado em `localStorage` para simplicidade de demonstração (o interceptor limpa a sessão e redireciona para `/login` ao receber `401`); em produção recomenda-se cookie `HttpOnly` + `SameSite` com refresh token e revogação.
+- **Limite de tentativas de login em memória:** `LoginAttemptService` bloqueia após 5 falhas em 5 minutos por `(IP + e-mail)` retornando `429 Too Many Requests`; para múltiplas instâncias seria necessário armazenamento compartilhado (ex.: Redis).
+- **Auditoria `npm audit --omit=dev` (Angular 19):** reporta 7 vulnerabilidades (3 moderadas, 4 altas) na linha `@angular/* <= 19.2.25` cuja correção exige salto major breaking change para Angular 21 (`npm audit fix --force`); mantido em Angular 19 para estabilidade do build.
 - **Testes do backend usam H2 em modo PostgreSQL:** o mesmo schema Flyway roda no PostgreSQL 16 via `docker-compose.yml` (não usa Testcontainers).
-- **Testes do frontend cobrem regras de domínio e permissões da UI com Vitest:** não há suíte E2E de navegador (Playwright/Cypress) acoplada ao repositório.
+- **Testes do frontend (Vitest):** cobrem helpers de domínio, paginação (`TicketsComponent`), autenticação (`AuthService`) e regras de permissão; não há suíte E2E de navegador acoplada ao repositório.
 
 ---
 

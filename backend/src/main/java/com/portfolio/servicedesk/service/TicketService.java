@@ -181,10 +181,16 @@ public class TicketService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Ticket Not Found", "Ticket not found: " + ticketId));
         enforceAccess(ticket, actor);
 
+        if (ticket.getStatus() == TicketStatus.CLOSED) {
+            throw new ApiException(HttpStatus.CONFLICT, "Ticket Closed", "Closed tickets cannot be reopened or modified");
+        }
+
         if (actor.role() == Role.CUSTOMER) {
             if (!(ticket.getStatus() == TicketStatus.RESOLVED && request.status() == TicketStatus.CLOSED)) {
                 throw new ApiException(HttpStatus.FORBIDDEN, "Forbidden", "Customers can only close their own resolved tickets");
             }
+        } else {
+            validateStaffTransition(ticket.getStatus(), request.status());
         }
 
         TicketStatus previous = ticket.getStatus();
@@ -212,6 +218,10 @@ public class TicketService {
         TicketEntity ticket = ticketRepository.findById(ticketId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Ticket Not Found", "Ticket not found: " + ticketId));
         enforceAccess(ticket, actor);
+
+        if (ticket.getStatus() == TicketStatus.CLOSED) {
+            throw new ApiException(HttpStatus.CONFLICT, "Ticket Closed", "Cannot add comments to a closed ticket");
+        }
 
         boolean internal = request.internalNote();
         if (internal && actor.role() == Role.CUSTOMER) {
@@ -327,12 +337,51 @@ public class TicketService {
         }).toList();
 
         List<ServiceDeskDtos.AuditLogResponse> auditResponses = auditLogs.stream()
-                .map(a -> new ServiceDeskDtos.AuditLogResponse(
-                        a.getId(), a.getActorEmail(), a.getActorRole(), a.getAction(), a.getDetails(), a.getOccurredAt()))
+                .filter(a -> viewer.role() != Role.CUSTOMER || !"INTERNAL_NOTE_ADDED".equals(a.getAction()))
+                .map(a -> toAuditResponse(a, viewer))
                 .toList();
 
         return new ServiceDeskDtos.TicketDetailResponse(
                 summary, ticket.getDescription(), ticket.getResolvedAt(), commentResponses, auditResponses);
+    }
+
+    private void validateStaffTransition(TicketStatus current, TicketStatus next) {
+        if (current == next) {
+            return;
+        }
+        boolean allowed = switch (current) {
+            case OPEN -> next == TicketStatus.IN_PROGRESS || next == TicketStatus.WAITING_CUSTOMER
+                    || next == TicketStatus.RESOLVED || next == TicketStatus.CLOSED;
+            case IN_PROGRESS -> next == TicketStatus.WAITING_CUSTOMER || next == TicketStatus.RESOLVED
+                    || next == TicketStatus.CLOSED;
+            case WAITING_CUSTOMER -> next == TicketStatus.IN_PROGRESS || next == TicketStatus.RESOLVED
+                    || next == TicketStatus.CLOSED;
+            case RESOLVED -> next == TicketStatus.IN_PROGRESS || next == TicketStatus.CLOSED;
+            case CLOSED -> false;
+        };
+        if (!allowed) {
+            throw new ApiException(HttpStatus.CONFLICT, "Invalid Status Transition",
+                    "Cannot transition ticket from " + current + " to " + next);
+        }
+    }
+
+    private ServiceDeskDtos.AuditLogResponse toAuditResponse(TicketAuditLogEntity a, AuthenticatedUser viewer) {
+        if (viewer.role() != Role.CUSTOMER) {
+            return new ServiceDeskDtos.AuditLogResponse(
+                    a.getId(), a.getActorEmail(), a.getActorRole(), a.getAction(), a.getDetails(), a.getOccurredAt());
+        }
+        boolean isStaffActor = !"CUSTOMER".equals(a.getActorRole());
+        String safeActor = isStaffActor ? "Support Team" : a.getActorEmail();
+        String safeDetails = switch (a.getAction()) {
+            case "CLAIMED", "ASSIGNED" -> "Ticket assigned to Support Team";
+            case "STATUS_CHANGED" -> {
+                int sep = a.getDetails().indexOf(" — ");
+                yield sep > 0 ? a.getDetails().substring(0, sep) : a.getDetails();
+            }
+            default -> a.getDetails();
+        };
+        return new ServiceDeskDtos.AuditLogResponse(
+                a.getId(), safeActor, a.getActorRole(), a.getAction(), safeDetails, a.getOccurredAt());
     }
 
     private Map<UUID, UserEntity> loadUsersFor(List<TicketEntity> tickets) {
