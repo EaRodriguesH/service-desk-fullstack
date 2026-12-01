@@ -264,4 +264,48 @@ class ServiceDeskIntegrationTest {
             pool.shutdownNow();
         }
     }
+
+    @Test
+    void rejectsNulAndControlCharsInFreeTextFieldsWith400() throws Exception {
+        // Register with NUL in fullName -> 400
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fullName\":\"Bad\\u0000Name\",\"email\":\"nul-" + UUID.randomUUID() + "@test.local\",\"password\":\"CustomerPass123!\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.fullName").exists());
+
+        String custToken = registerCustomer("Clean User", "clean-" + UUID.randomUUID() + "@test.local", "CustomerPass123!");
+
+        // Create ticket with NUL in title or description -> 400
+        mockMvc.perform(post("/api/tickets")
+                        .header("Authorization", "Bearer " + custToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Bad\\u0000Title\",\"description\":\"Valid desc\",\"category\":\"OPS\",\"priority\":\"LOW\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.title").exists());
+
+        mockMvc.perform(post("/api/tickets")
+                        .header("Authorization", "Bearer " + custToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Valid title\",\"description\":\"Line1\\u0000Line2\",\"category\":\"OPS\",\"priority\":\"LOW\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.description").exists());
+
+        // Valid ticket with \n, \r, \t still succeeds
+        String createdJson = mockMvc.perform(post("/api/tickets")
+                        .header("Authorization", "Bearer " + custToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"Multiline OK\",\"description\":\"Line 1\\r\\n\\tLine 2\",\"category\":\"OPS\",\"priority\":\"LOW\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String ticketId = objectMapper.readTree(createdJson).get("ticket").get("id").asText();
+
+        // Comment with NUL -> 400
+        mockMvc.perform(post("/api/tickets/" + ticketId + "/comments")
+                        .header("Authorization", "Bearer " + custToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"Comment\\u0000text\",\"internalNote\":false}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.body").exists());
+    }
 }

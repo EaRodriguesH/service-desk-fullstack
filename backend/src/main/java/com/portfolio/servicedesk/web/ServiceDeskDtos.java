@@ -19,15 +19,15 @@ public final class ServiceDeskDtos {
     }
 
     public record RegisterRequest(
-            @NotBlank @Size(max = 120) String fullName,
-            @NotBlank @Email @Size(max = 160) String email,
+            @NotBlank @Size(max = 120) @NoControlChars String fullName,
+            @NotBlank @Email @Size(max = 160) @NoControlChars String email,
             @NotBlank @Size(min = 8, max = 72) String password
     ) {
     }
 
     public record CreateUserRequest(
-            @NotBlank @Size(max = 120) String fullName,
-            @NotBlank @Email @Size(max = 160) String email,
+            @NotBlank @Size(max = 120) @NoControlChars String fullName,
+            @NotBlank @Email @Size(max = 160) @NoControlChars String email,
             @NotBlank @Size(min = 8, max = 72) String password,
             @NotNull Role role
     ) {
@@ -54,9 +54,9 @@ public final class ServiceDeskDtos {
     }
 
     public record CreateTicketRequest(
-            @NotBlank @Size(max = 160) String title,
-            @NotBlank @Size(max = 2000) String description,
-            @NotBlank @Size(max = 40) String category,
+            @NotBlank @Size(max = 160) @NoControlChars String title,
+            @NotBlank @Size(max = 2000) @NoControlChars String description,
+            @NotBlank @Size(max = 40) @NoControlChars String category,
             @NotNull TicketPriority priority
     ) {
     }
@@ -68,12 +68,12 @@ public final class ServiceDeskDtos {
 
     public record UpdateStatusRequest(
             @NotNull TicketStatus status,
-            @Size(max = 400) String note
+            @Size(max = 400) @NoControlChars String note
     ) {
     }
 
     public record AddCommentRequest(
-            @NotBlank @Size(max = 2000) String body,
+            @NotBlank @Size(max = 2000) @NoControlChars String body,
             boolean internalNote
     ) {
     }

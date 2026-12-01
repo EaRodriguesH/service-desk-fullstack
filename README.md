@@ -58,10 +58,12 @@ Copy-Item .env.example .env
 docker compose up -d --build
 ```
 
-3. Acesse o frontend em `http://localhost:4280` ou teste a API em `http://localhost:8084`:
+3. Acesse o frontend em `http://localhost:4280` (no Docker Compose, o backend **não** publica porta diretamente no host — todo tráfego passa pelo Nginx) ou teste a saúde da API via proxy:
 ```powershell
-Invoke-RestMethod -Uri http://localhost:8084/actuator/health
+Invoke-RestMethod -Uri http://localhost:4280/actuator/health
 ```
+
+> **Proxy reverso e limite de login (`X-Forwarded-For`):** o Tomcat ativa `RemoteIpValve` (`server.forward-headers-strategy: native`) confiando **somente** no IP fixo do container Nginx (`172.29.42.10` via `TRUSTED_PROXY_REGEX`), e o `nginx.conf` sobrescreve `X-Forwarded-For` com `$remote_addr`. Assim, clientes distintos atrás do Nginx não se bloqueiam mutuamente no limite de 5 tentativas por `(IP + e-mail)` e origens externas não conseguem forjar `X-Forwarded-For`.
 
 4. Para derrubar apenas este projeto:
 ```powershell
@@ -105,6 +107,8 @@ Generate a random 32-byte Base64 `JWT_SECRET`, copy `.env.example` to `.env`, se
 ```powershell
 docker compose up -d --build
 ```
+
+3. Access the frontend at `http://localhost:4280` (in Docker Compose the backend is not published directly on the host — all traffic goes through Nginx, and Tomcat's `RemoteIpValve` trusts only the fixed Nginx container IP `172.29.42.10` via `TRUSTED_PROXY_REGEX` while Nginx sets `X-Forwarded-For $remote_addr` to prevent spoofing). Health check: `http://localhost:4280/actuator/health`.
 
 Stop and remove only this stack:
 ```powershell
